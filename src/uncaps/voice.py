@@ -22,13 +22,16 @@ from pydantic import SecretStr
 logger = logging.getLogger("uncaps.voice")
 
 _VOICE_JOIN_RE = re.compile(
-    r"\b(?:join|hop\s+in(?:to)?|come\s+(?:to|in(?:to)?)|get\s+in(?:to)?|enter|connect\s+to)\s+"
-    r"(?:my\s+|the\s+|this\s+|our\s+)?(?:vc|voice(?:\s+channel)?|call)\b",
+    r"(?:\b(?:join|hop\s+in(?:to)?|come\s+(?:to|in(?:to)?)|get\s+in(?:to)?|enter|connect\s+to)\s+"
+    r"(?:my\s+|the\s+|this\s+|our\s+)?(?:vc|voice(?:\s+channel)?|call)\b"
+    r"|\b(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?(?:join|hop\s+in|come\s+in)(?:\s+me|\s+us|\s+here)?[?!.\s]*$"
+    r"|\b(?:join\s+me|join\s+us|hop\s+in|come\s+join)(?:\s+(?:please|pls|now|bro|uncaps))?[?!.\s]*$)",
     flags=re.IGNORECASE,
 )
 _VOICE_LEAVE_RE = re.compile(
-    r"\b(?:leave|disconnect(?:\s+from)?|exit|hop\s+out\s+of|get\s+out\s+of|quit)\s+"
-    r"(?:the\s+|this\s+|my\s+)?(?:vc|voice(?:\s+channel)?|call)\b",
+    r"(?:\b(?:leave|disconnect(?:\s+from)?|exit|hop\s+out\s+of|get\s+out\s+of|quit)\s+"
+    r"(?:the\s+|this\s+|my\s+)?(?:vc|voice(?:\s+channel)?|call)\b"
+    r"|\b(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?(?:leave|disconnect)[?!.\s]*$)",
     flags=re.IGNORECASE,
 )
 

@@ -31,9 +31,13 @@ class FakeClock:
 
 def test_detect_voice_intent() -> None:
     assert detect_voice_intent("join my vc") == "join"
+    assert detect_voice_intent("can you join?") == "join"
+    assert detect_voice_intent("can u join me") == "join"
+    assert detect_voice_intent("hop in") == "join"
     assert detect_voice_intent("hey uncaps hop into the voice channel") == "join"
     assert detect_voice_intent("come to call") == "join"
     assert detect_voice_intent("leave the vc") == "leave"
+    assert detect_voice_intent("can you leave?") == "leave"
     assert detect_voice_intent("disconnect from voice") == "leave"
     assert detect_voice_intent("am i in a vc?") is None
     assert detect_voice_intent("tell me a joke") is None
