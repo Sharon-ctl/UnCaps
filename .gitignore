@@ -18,6 +18,12 @@ venv/
 .coverage
 htmlcov/
 
+# Runtime data (persistent SQLite memories — never commit!)
+data/
+*.db
+*.db-wal
+*.db-shm
+
 # Editors & OS
 .vscode/
 .idea/

@@ -7,6 +7,9 @@ services:
       - .env
     environment:
       LOG_FORMAT: json
+      DATABASE_PATH: /app/data/uncaps.db
+    volumes:
+      - ./data:/app/data
     read_only: true
     tmpfs:
       - /tmp

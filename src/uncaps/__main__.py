@@ -53,8 +53,9 @@ async def _run() -> int:
         return 2
     except discord.PrivilegedIntentsRequired:
         logger.error(
-            "Message Content Intent is not enabled! Go to the Discord Developer Portal -> "
-            "Your App -> Bot -> Privileged Gateway Intents -> enable 'Message Content Intent'."
+            "One or more privileged intents are not enabled! Go to the Discord Developer Portal -> "
+            "Your App -> Bot -> Privileged Gateway Intents -> enable Message Content, "
+            "Server Members, and Presence intents (or set ENABLE_MEMBER_PRESENCE_INTENTS=false in .env)."
         )
         return 2
     finally:

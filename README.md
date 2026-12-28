@@ -9,7 +9,10 @@ UnCaps keeps things simple for users — just `@mention` it, reply to it, DM it,
 ## Features
 
 - **Simple chat UX:** Responds to `@mentions`, replies to its messages, DMs, and `/ask`.
-- **Slash commands:** `/ask`, `/reset`, `/status`, `/ping`.
+- **Hands-free conversation detection (no `@` or `/` spam!):** Just call it by name (`"hey uncaps ..."`), continue chatting naturally during its active follow-up window (`smart` mode), or toggle a dedicated channel to always-on with `/autochat on`.
+- **Slash commands:** `/ask`, `/autochat`, `/profile`, `/avatar`, `/remember`, `/memories`, `/forget`, `/vibe`, `/reset`, `/status`, `/ping`.
+- **Server, profile & avatar awareness:** Reads live server info, channels (permission-safe), roles, online/idle/dnd/offline presence counts, activities/Spotify, user profiles, and high-res avatars (attached as Discord embeds when requested).
+- **Persistent evolving memory (SQLite):** Automatically saves genuinely important facts, preferences, inside jokes, server lore, and standout chats (zero extra API calls via hidden inline `[[MEM ...]]` tags), tracks per-user & per-server vibe/topic patterns, and detects jokes, sarcasm, banter, serious moments, and coding questions so UnCaps reads the room.
 - **Multi-provider free-tier fallback:** Uses any OpenAI-compatible API — fill in one key or several (`cerebras`, `gemini`, `groq`, `openrouter`, or a `custom` endpoint like local **Ollama**). If a provider hits a `429` rate limit or outage, UnCaps automatically cools it down and fails over to the next healthy provider.
 - **Production hardening:**
   - Strict validated `.env` config (`pydantic-settings`) — refuses to start with clear error messages if placeholders remain.
@@ -106,13 +109,40 @@ AI_PROVIDER_ORDER=custom,cerebras,gemini,groq,openrouter
 
 | Command | Description |
 | :--- | :--- |
-| `@UnCaps <message>` | Chat naturally in any allowed channel |
+| `@UnCaps <message>` or `uncaps <message>` | Chat naturally in any allowed channel (opens a follow-up window so you don't need `@` on every message!) |
 | Reply to UnCaps | Continue the conversation directly |
 | DM UnCaps | Private chat (disable with `ALLOW_DMS=false`) |
+| `/autochat [smart\|on\|off]` | Check or set per-channel hands-free chat mode (persisted in SQLite) |
+| `/join` | Join your current voice channel (auto-enables VC text chat & live listening when configured) |
+| `/leave` | Disconnect from the voice channel |
+| `/vcstatus` | Check VC connection, wake words, and live audio/STT stack readiness |
 | `/ask <prompt> [private]` | Ask a question via slash command (optionally ephemeral) |
-| `/reset` | Clear conversation memory for the current channel or DM |
-| `/status` | Show uptime, latency, active conversations, and AI provider health |
+| `/profile [user]` | Show a rich user profile embed (status, activity, roles, vibe, saved notes) |
+| `/avatar [user]` | Show a user's high-resolution avatar embed |
+| `/remember <fact> [kind] [user]` | Save an important fact, preference, inside joke, or lore note |
+| `/memories [user]` | View saved long-term memories for the server or a user |
+| `/forget <memory_id>` | Delete a saved memory by ID |
+| `/vibe` | See what UnCaps has learned about the server's vibe, topics, and jokes |
+| `/reset` | Clear short-term conversation memory for the current channel or DM |
+| `/status` | Show uptime, latency, memory stats, intents, and AI provider health |
 | `/ping` | Check Discord gateway latency |
+
+---
+
+## Optional Live Voice-to-Text Listening Setup
+
+UnCaps **joins/leaves VCs and responds hands-free in the VC's built-in text chat** immediately via `/join`, `/leave`, or natural chat (*"join my vc"*, *"leave vc"*).
+
+To also enable live **spoken wake-word listening** (`"Hey UnCaps"`, `"UnCaps"`, `"AI"` -> transcribed via Groq's free `whisper-large-v3-turbo` using your existing `GROQ_API_KEY`):
+
+```bash
+sudo apt install libopus0
+pip install -e ".[voice]"
+```
+
+Run `/vcstatus` inside Discord to verify every piece of the audio stack (`PyNaCl`, `libopus`, `voice-recv`, `davey` for Discord DAVE E2EE decryption, and `STT`).
+
+> **Note on Discord DAVE E2EE:** Discord enforces end-to-end encrypted voice (DAVE/MLS). If `voice-recv` on your host doesn't yet decrypt DAVE payloads cleanly, UnCaps detects missing `davey` and safely stays in VC text-chat mode instead of feeding encrypted noise to Whisper.
 
 ---
 

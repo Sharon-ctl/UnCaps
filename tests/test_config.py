@@ -89,3 +89,23 @@ def test_secret_values_excludes_placeholders() -> None:
         groq_api_key="groq-secret-abc",
     )
     assert set(settings.secret_values()) == {"discord-secret-xyz", "groq-secret-abc"}
+
+
+def test_resolved_stt_config_reuses_groq_and_supports_override() -> None:
+    reused = Settings(_env_file=None, groq_api_key="gsk_real_key_12345")
+    cfg = reused.resolved_stt_config()
+    assert cfg is not None
+    assert cfg[0] == "https://api.groq.com/openai/v1"
+    assert cfg[2] == "whisper-large-v3-turbo"
+
+    overridden = Settings(
+        _env_file=None,
+        groq_api_key="gsk_real_key_12345",
+        stt_base_url="https://stt.example.com/v1/",
+        stt_api_key="stt-key-999",
+        stt_model="custom-whisper",
+    )
+    cfg2 = overridden.resolved_stt_config()
+    assert cfg2 is not None
+    assert cfg2[0] == "https://stt.example.com/v1"
+    assert cfg2[2] == "custom-whisper"

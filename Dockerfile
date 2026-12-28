@@ -8,6 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN groupadd --system uncaps && useradd --system --gid uncaps --home-dir /app --create-home uncaps
 
 WORKDIR /app
+RUN mkdir -p /app/data && chown uncaps:uncaps /app/data
 
 COPY pyproject.toml LICENSE README.md ./
 COPY src/ ./src/

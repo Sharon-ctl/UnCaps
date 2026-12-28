@@ -66,12 +66,20 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    # Discord
+    # Discord & Identity
+    bot_name: str = "UnCaps AI Chatbot"
     discord_token: SecretStr = Field(default=SecretStr(""))
     discord_guild_id: int | None = Field(default=None)
     allowed_guild_ids: Annotated[frozenset[int], NoDecode] = Field(default_factory=frozenset)
     allowed_channel_ids: Annotated[frozenset[int], NoDecode] = Field(default_factory=frozenset)
+    free_chat_channel_ids: Annotated[frozenset[int], NoDecode] = Field(default_factory=frozenset)
     allow_dms: bool = True
+    enable_member_presence_intents: bool = True
+    default_channel_mode: Literal["smart", "on", "off"] = "smart"
+    bot_trigger_names: Annotated[tuple[str, ...], NoDecode] = Field(
+        default=("uncaps", "hey uncaps", "uncaps ai", "ai")
+    )
+    followup_window_seconds: float = Field(default=180.0, ge=0.0, le=900.0)
 
     # AI providers
     cerebras_api_key: SecretStr = Field(default=SecretStr(""))
@@ -98,25 +106,56 @@ class Settings(BaseSettings):
 
     # Generation
     system_prompt: str = (
-        "You are UnCaps, a helpful, witty, and concise Discord chatbot. "
-        "Keep answers clear, direct, and easy to read in chat unless the user asks for deep detail."
+        "You are UnCaps AI Chatbot, a witty, sharp, and genuinely helpful Discord AI assistant "
+        "with a living memory of this server and its people. Always know your full name is "
+        "UnCaps AI Chatbot (UnCaps for short). Read the room: match jokes, sarcasm, and banter "
+        "playfully (and call out funny patterns when you spot them), stay grounded and supportive "
+        "on serious topics, and keep replies punchy and chat-friendly unless deep detail is asked. "
+        "Trust the provided live Discord context (server, channels, profiles, activities, voice "
+        "channel occupancy, and saved memories) as ground truth — never hallucinate someone is "
+        "in a voice channel unless the live status explicitly says so, and never say you lack "
+        "access when the info is right there."
     )
     ai_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
-    ai_max_tokens: int = Field(default=1024, ge=64, le=8192)
-    ai_timeout_seconds: float = Field(default=30.0, ge=5.0, le=180.0)
-    ai_max_retries: int = Field(default=2, ge=0, le=5)
+    ai_max_tokens: int = Field(default=1536, ge=64, le=8192)
+    ai_timeout_seconds: float = Field(default=45.0, ge=5.0, le=180.0)
+    ai_max_retries: int = Field(default=3, ge=0, le=5)
     provider_cooldown_seconds: float = Field(default=60.0, ge=5.0, le=3600.0)
 
     # Memory & safety limits
-    memory_max_messages: int = Field(default=16, ge=0, le=100)
-    memory_max_chars: int = Field(default=12000, ge=500, le=100000)
-    memory_ttl_seconds: float = Field(default=1800.0, ge=60.0, le=86400.0)
-    memory_max_conversations: int = Field(default=500, ge=10, le=10000)
+    memory_max_messages: int = Field(default=40, ge=0, le=200)
+    memory_max_chars: int = Field(default=20000, ge=500, le=120000)
+    memory_ttl_seconds: float = Field(default=7200.0, ge=60.0, le=604800.0)
+    memory_max_conversations: int = Field(default=2000, ge=10, le=20000)
 
-    max_input_chars: int = Field(default=4000, ge=100, le=16000)
-    user_rate_limit_max_requests: int = Field(default=6, ge=1, le=120)
+    # Persistent evolving memory (SQLite)
+    database_path: str = "data/uncaps.db"
+    enable_learning: bool = True
+    max_memories_per_guild: int = Field(default=2000, ge=20, le=20000)
+    auto_memory_min_importance: int = Field(default=3, ge=1, le=5)
+    recalled_memories_limit: int = Field(default=10, ge=1, le=30)
+
+    # Voice channel assistant & Speech-to-Text
+    voice_enabled: bool = True
+    voice_wake_words: Annotated[tuple[str, ...], NoDecode] = Field(
+        default=("hey uncaps", "uncaps ai", "uncaps", "ai")
+    )
+    voice_followup_window_seconds: float = Field(default=30.0, ge=0.0, le=300.0)
+    voice_empty_leave_seconds: float = Field(default=30.0, ge=0.0, le=600.0)
+    voice_auto_chat_in_vc: bool = True
+    voice_silence_seconds: float = Field(default=1.1, ge=0.3, le=5.0)
+    voice_min_utterance_seconds: float = Field(default=0.6, ge=0.2, le=5.0)
+    voice_max_utterance_seconds: float = Field(default=20.0, ge=3.0, le=60.0)
+    voice_energy_threshold: float = Field(default=450.0, ge=50.0, le=5000.0)
+    voice_stt_language: str = "en"
+    stt_base_url: str = ""
+    stt_api_key: SecretStr = Field(default=SecretStr(""))
+    stt_model: str = "whisper-large-v3-turbo"
+
+    max_input_chars: int = Field(default=6000, ge=100, le=16000)
+    user_rate_limit_max_requests: int = Field(default=12, ge=1, le=120)
     user_rate_limit_window_seconds: float = Field(default=60.0, ge=5.0, le=3600.0)
-    max_concurrent_requests: int = Field(default=8, ge=1, le=64)
+    max_concurrent_requests: int = Field(default=12, ge=1, le=64)
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -129,7 +168,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("allowed_guild_ids", "allowed_channel_ids", mode="before")
+    @field_validator("allowed_guild_ids", "allowed_channel_ids", "free_chat_channel_ids", mode="before")
     @classmethod
     def _parse_id_set(cls, value: object) -> frozenset[int]:
         if value is None:
@@ -168,6 +207,21 @@ class Settings(BaseSettings):
         if not result:
             raise ValueError("AI_PROVIDER_ORDER cannot be empty")
         return tuple(result)
+
+    @field_validator("bot_trigger_names", "voice_wake_words", mode="before")
+    @classmethod
+    def _parse_trigger_names(cls, value: object) -> tuple[str, ...]:
+        if isinstance(value, (list, tuple)):
+            return tuple(str(v).strip().lower() for v in value if str(v).strip())
+        if isinstance(value, str):
+            items = [part.strip().lower() for part in value.split(",") if part.strip()]
+            return tuple(items) if items else ("uncaps",)
+        raise ValueError("Trigger/wake words must be a comma-separated string")
+
+    @field_validator("default_channel_mode", mode="before")
+    @classmethod
+    def _lower_channel_mode(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -245,6 +299,14 @@ class Settings(BaseSettings):
                 )
         return providers
 
+    def resolved_stt_config(self) -> tuple[str, SecretStr, str] | None:
+        """Return (base_url, api_key, model) for Whisper STT, reusing GROQ_API_KEY automatically."""
+        if is_real_secret(self.stt_api_key) and self.stt_base_url.strip():
+            return self.stt_base_url.strip().rstrip("/"), self.stt_api_key, self.stt_model.strip()
+        if is_real_secret(self.groq_api_key):
+            return DEFAULT_BASE_URLS["groq"], self.groq_api_key, self.stt_model.strip()
+        return None
+
     def secret_values(self) -> tuple[str, ...]:
         """Return all configured real secrets for log redaction."""
         candidates = (
@@ -254,6 +316,7 @@ class Settings(BaseSettings):
             self.groq_api_key,
             self.openrouter_api_key,
             self.custom_api_key,
+            self.stt_api_key,
         )
         return tuple(c.get_secret_value().strip() for c in candidates if is_real_secret(c))
 
