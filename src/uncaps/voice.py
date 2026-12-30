@@ -19,21 +19,36 @@ import discord
 import httpx
 from pydantic import SecretStr
 
+from .engagement import AI_ADDRESS_PATTERN
+
 logger = logging.getLogger("uncaps.voice")
 
+# Join/leave only count as a command to the bot, so the whole message has to be one:
+# "join my vc" does, "how do i join the call on zoom?" does not.
+_VOICE_TARGET = r"(?:(?:my|the|this|our)\s+)?(?:vc|voice(?:\s+(?:channel|chat))?|call)(?!\w)"
+_REQUEST = (
+    r"(?:(?:(?:can|could|would|will)\s+(?:you|u)|i\s+(?:want|need)\s+(?:you|u)\s+to)\s+)?"
+    r"(?:(?:please|pls|plz)\s+)?"
+)
+_ASKED = r"(?:can|could|would|will)\s+(?:you|u)\s+(?:(?:please|pls|plz)\s+)?"
+_TAIL = (
+    r"(?:\s+(?:with\s+(?:me|us)|rn|now|here|too|please|pls|plz|bro|dude))*"
+    r"(?:\s*(?:[?!.,]|and(?!\w)).*)?\s*$"
+)
 _VOICE_JOIN_RE = re.compile(
-    r"(?:\b(?:join|hop\s+in(?:to)?|come\s+(?:to|in(?:to)?)|get\s+in(?:to)?|enter|connect\s+to)\s+"
-    r"(?:my\s+|the\s+|this\s+|our\s+)?(?:vc|voice(?:\s+channel)?|call)\b"
-    r"|\b(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?(?:join|hop\s+in|come\s+in)(?:\s+me|\s+us|\s+here)?[?!.\s]*$"
-    r"|\b(?:join\s+me|join\s+us|hop\s+in|come\s+join)(?:\s+(?:please|pls|now|bro|uncaps))?[?!.\s]*$)",
+    rf"(?:{_REQUEST}(?:"
+    r"(?:(?:come\s+(?:and\s+)?)?(?:join|hop\s+in(?:to)?|get\s+in(?:to)?|enter|connect\s+to)"
+    rf"|come\s+(?:to|in(?:to)?|on))(?:\s+(?:me|us))?(?:\s+(?:in|on|to))?\s+{_VOICE_TARGET}"
+    r"|(?:come\s+)?join\s+(?:me|us)(?!\w)|(?:come\s+)?hop\s+in(?!\w))"
+    rf"|{_ASKED}(?:join|hop\s+in|come\s+in)(?!\w)(?:\s+(?:me|us))?)" + _TAIL,
     flags=re.IGNORECASE,
 )
 _VOICE_LEAVE_RE = re.compile(
-    r"(?:\b(?:leave|disconnect(?:\s+from)?|exit|hop\s+out\s+of|get\s+out\s+of|quit)\s+"
-    r"(?:the\s+|this\s+|my\s+)?(?:vc|voice(?:\s+channel)?|call)\b"
-    r"|\b(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?(?:leave|disconnect)[?!.\s]*$)",
+    rf"(?:{_REQUEST}(?:leave|disconnect(?:\s+from)?|exit|hop\s+out(?:\s+of)?|get\s+out(?:\s+of)?|quit)"
+    rf"\s+{_VOICE_TARGET}|{_ASKED}(?:leave|disconnect)(?!\w))" + _TAIL,
     flags=re.IGNORECASE,
 )
+_LEAD_WORDS = ("hey", "hi", "yo", "ok", "okay", "so", "and", "please", "pls", "plz", "bro", "dude")
 
 # Common Whisper phonetic transcriptions for "UnCaps" when spoken aloud.
 _WAKE_ALIASES: dict[str, tuple[str, ...]] = {
@@ -42,6 +57,10 @@ _WAKE_ALIASES: dict[str, tuple[str, ...]] = {
     "uncaps ai": ("uncaps ai", "un caps ai", "uncaps a.i.", "uncaps a i", "on caps ai"),
     "ai": ("hey ai", "hi ai", "ok ai", "okay ai", "yo ai", "ai"),
 }
+
+# Some mis-hearings are ordinary words ("turn on caps lock"), so they only count
+# at the very start of what was said.
+_START_ONLY_ALIASES = frozenset({"uncap", "hey uncap", "on caps", "hey on caps", "on caps ai", "encaps"})
 
 _WHISPER_HALLUCINATIONS = frozenset(
     {
@@ -58,11 +77,19 @@ _WHISPER_HALLUCINATIONS = frozenset(
 )
 
 
-def detect_voice_intent(prompt: str) -> str | None:
-    """Return 'join', 'leave', or None for natural-language VC control requests."""
-    if _VOICE_JOIN_RE.search(prompt):
+def detect_voice_intent(prompt: str, names: Sequence[str] = ("uncaps", "ai")) -> str | None:
+    """Return 'join', 'leave', or None for natural-language VC control requests.
+
+    ``names`` are what the bot is called; they may appear before or after the command.
+    """
+    lead = "|".join(map(re.escape, (*_LEAD_WORDS, *names)))
+    text = re.sub(rf"^\W*(?:(?:{lead})(?!\w)\W*)*", "", prompt.strip(), flags=re.IGNORECASE)
+    if names:
+        called = "|".join(map(re.escape, names))
+        text = re.sub(rf"(?:[\s,]+(?:{called}))+(?=[?!.\s]*$)", "", text, flags=re.IGNORECASE)
+    if _VOICE_JOIN_RE.match(text):
         return "join"
-    if _VOICE_LEAVE_RE.search(prompt):
+    if _VOICE_LEAVE_RE.match(text):
         return "leave"
     return None
 
@@ -96,8 +123,10 @@ def match_and_strip_wake_word(
     for phrase in candidates:
         escaped = re.escape(phrase)
         if phrase == "ai":
+            pattern = re.compile(AI_ADDRESS_PATTERN, flags=re.IGNORECASE)
+        elif phrase in _START_ONLY_ALIASES:
             pattern = re.compile(
-                rf"^(?:hey|hi|yo|ok|okay)?[\s,]*{escaped}(?:[\s,.:;!?-]+|$)",
+                rf"^(?:hey|hi|yo|ok|okay)?[\s,]*{escaped}(?!\s+lock\b)(?:[\s,.:;!?-]+|$)",
                 flags=re.IGNORECASE,
             )
         else:

@@ -123,6 +123,16 @@ class ConversationTracker:
         return age, state.last_bot_keywords, state.other_user_spoke
 
 
+# "ai" is also an ordinary word ("AI is everywhere"), so it only counts when the
+# message is clearly aimed at the bot: "hey ai ...", "ai, ...", "ai what is ...".
+AI_ADDRESS_PATTERN = (
+    r"^(?:(?:hey|hi|yo|ok|okay)[\s,]+ai(?!\w)[\s,.:;!?-]*"
+    r"|ai(?:\s*[,:!?]+\s*|\s*$)"
+    r"|ai\s+(?=(?:what|who|why|how|where|tell|show|give|help|explain|write|make|please|pls|"
+    r"(?:can|could|will|would)\s+(?:you|u))(?!\w)))"
+)
+
+
 def contains_trigger_name(text: str, trigger_names: Iterable[str]) -> bool:
     """Return True if the message addresses the bot by one of its names.
 
@@ -137,7 +147,7 @@ def contains_trigger_name(text: str, trigger_names: Iterable[str]) -> bool:
         escaped = re.escape(cleaned)
         if cleaned == "ai":
             if re.search(
-                rf"(?:^(?:hey|hi|yo|ok|okay)?[\s,]*{escaped}(?:[\s,.:;!?-]+|$)|,\s*{escaped}[?!.\s]*$)",
+                rf"(?:{AI_ADDRESS_PATTERN}|,\s*ai[?!.\s]*$)",
                 text,
                 flags=re.IGNORECASE,
             ):

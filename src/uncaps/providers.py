@@ -18,7 +18,7 @@ from .formatting import strip_thinking_blocks
 logger = logging.getLogger("uncaps.providers")
 
 _RETRYABLE_STATUS_CODES = frozenset({408, 425, 500, 502, 503, 504})
-_AUTH_ERROR_STATUS_CODES = frozenset({401, 403})
+_AUTH_ERROR_STATUS_CODES = frozenset({401})
 _FAILOVER_COOLDOWN_FAILURES = 2
 _MODEL_ERROR_COOLDOWN_SECONDS = 300.0
 _MAX_RETRY_AFTER_WAIT = 5.0
@@ -392,10 +392,14 @@ class AIClient:
                 )
 
             # Non-retryable 4xx (e.g., 400 bad request / 404 unknown model)
-            health.total_failures += 1
-            health.consecutive_failures += 1
-            if status == 404:
-                health.cooldown_until = self._clock() + _MODEL_ERROR_COOLDOWN_SECONDS
+            if status == 403:
+                # Can mean just this message was blocked, so never switch the provider off.
+                self._record_failure(health)
+            else:
+                health.total_failures += 1
+                health.consecutive_failures += 1
+                if status == 404:
+                    health.cooldown_until = self._clock() + _MODEL_ERROR_COOLDOWN_SECONDS
             raise AIProviderError(
                 f"request error HTTP {status}: {err_msg}",
                 provider=provider.name,

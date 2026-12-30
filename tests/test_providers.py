@@ -202,3 +202,27 @@ async def test_generate_handles_list_content_and_malformed_json() -> None:
             await client.generate([{"role": "user", "content": "hi"}])
     finally:
         await client.close()
+
+
+async def test_generate_does_not_disable_provider_on_403() -> None:
+    """A 403 can mean one message was blocked, so it must not switch the provider off."""
+    called: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        called.append(request.url.host.split(".")[0])
+        if len(called) == 1:
+            return httpx.Response(403, json={"error": {"message": "flagged by moderation"}})
+        return _ok_response("ok")
+
+    client = AIClient(
+        [_provider("openrouter"), _provider("groq")],
+        transport=httpx.MockTransport(handler),
+        sleep=_noop_sleep,
+    )
+    try:
+        await client.generate([{"role": "user", "content": "1"}])
+        await client.generate([{"role": "user", "content": "2"}])
+    finally:
+        await client.close()
+
+    assert called == ["openrouter", "groq", "openrouter"]
