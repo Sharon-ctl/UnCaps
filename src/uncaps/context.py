@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import discord
 
@@ -17,6 +17,14 @@ _MAX_TOPIC_CHARS = 100
 _MAX_DESC_CHARS = 200
 
 _MY_SELF_RE = re.compile(r"\b(my|me|myself|mine|i|i'm|im|am\s+i)\b", flags=re.IGNORECASE)
+_AVATAR_WORD = r"(?:avatar|pfp|dp|profile\s+(?:pic|picture|photo))"
+_PROFILE_WORD = r"(?:profile(?!\s+(?:pic|photo))|info|stats|dossier)"
+_CARD_FILLER = r"(?:(?:new|current|old|own|discord|server|full)\s+){0,2}"
+_ASK_ABOUT = (
+    r"(?:who\s+is|who['\u2019]?s|tell\s+me\s+about|what\s+do\s+you\s+know\s+about|"
+    r"check\s+out|stalk|inspect|look\s*up)"
+)
+_WHO_AM_I_RE = re.compile(r"\bwho\s+am\s+i\s*(?:[?.!]|$)", flags=re.IGNORECASE)
 _SERVER_QUERY_RE = re.compile(
     r"\b("
     r"channel|channels|guild|server|category|categories|"
@@ -321,6 +329,65 @@ def resolve_target_members(
         _add(author)
 
     return targets
+
+
+def members_named_in(guild: Any | None, prompt: str, *, bot_id: int | None = None) -> set[int]:
+    """IDs of members whose name appears as a whole word in the message."""
+    lowered = prompt.lower()
+    found: set[int] = set()
+    for member in getattr(guild, "members", ()):
+        uid = getattr(member, "id", None)
+        if not isinstance(uid, int) or uid == bot_id:
+            continue
+        for attr in ("name", "display_name", "global_name"):
+            name = str(getattr(member, attr, None) or "").lower()
+            # The substring test is cheap and keeps the regex off almost every member.
+            if len(name) >= 3 and name in lowered and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", lowered):
+                found.add(uid)
+                break
+    return found
+
+
+def find_card_request(
+    prompt: str,
+    members: Sequence[Any],
+    author: Any | None,
+) -> tuple[Literal["avatar", "profile"], Any] | None:
+    """Return which card the message explicitly asks for, and whose, or None.
+
+    Cards are posted publicly, so a word like "about", "playing" or "icon" is not
+    enough: the request has to name both the thing and the person.
+    """
+    author_id = getattr(author, "id", None)
+    candidates = [m for m in members if getattr(m, "id", None) != author_id]
+    if author is not None:
+        candidates.append(author)
+
+    for member in candidates:
+        is_author = author is not None and member is author
+        mention = rf"<@!?{getattr(member, 'id', 0)}>"
+        refs = [mention]
+        for attr in ("name", "display_name", "global_name"):
+            name = getattr(member, attr, None)
+            if name:
+                refs.append(re.escape(str(name)))
+        # "my avatar" / "Bob's avatar", and "avatar of me" / "who is Bob".
+        owners = "|".join([*refs, "my"] if is_author else refs)
+        objects = "|".join([*refs, "me", "myself"] if is_author else refs)
+
+        def asks(pattern: str) -> bool:
+            return bool(re.search(rf"(?<!\w)(?:{pattern})(?!\w)", prompt, re.IGNORECASE))
+
+        for kind, word in (("avatar", _AVATAR_WORD), ("profile", _PROFILE_WORD)):
+            if (
+                asks(rf"(?:{owners})(?:['\u2019]s)?\s+{_CARD_FILLER}{word}")
+                or asks(rf"{word}\s+(?:of|for|on|about)\s+(?:{objects})(?!['\u2019]s)")
+                or asks(rf"{word}\s+{mention}")
+            ):
+                return kind, member
+        if asks(rf"{_ASK_ABOUT}\s+(?:{objects})(?!['\u2019]s)") or (is_author and _WHO_AM_I_RE.search(prompt)):
+            return "profile", member
+    return None
 
 
 def format_member_profile(

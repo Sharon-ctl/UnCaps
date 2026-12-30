@@ -6,6 +6,7 @@ import json
 import sqlite3
 import time
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -206,11 +207,12 @@ class MemoryStore:
                 (guild_id, user_id, kind, cleaned, norm, clamped_imp, keywords, now, now),
             )
             mem_id = cursor.lastrowid
-            self._prune_guild(guild_id)
+            self._prune_guild(guild_id, keep_id=mem_id)
             row = self._conn.execute("SELECT * FROM memories WHERE id = ?", (mem_id,)).fetchone()
             return self._row_to_memory(row)
 
-    def _prune_guild(self, guild_id: int) -> None:
+    def _prune_guild(self, guild_id: int, *, keep_id: int) -> None:
+        """Drop the weakest older memories once over the cap (never the one just added)."""
         count_row = self._conn.execute(
             "SELECT COUNT(*) AS cnt FROM memories WHERE guild_id = ?",
             (guild_id,),
@@ -223,12 +225,12 @@ class MemoryStore:
             DELETE FROM memories
             WHERE id IN (
                 SELECT id FROM memories
-                WHERE guild_id = ?
+                WHERE guild_id = ? AND id != ?
                 ORDER BY importance ASC, hit_count ASC, last_used_at ASC
                 LIMIT ?
             )
             """,
-            (guild_id, overflow),
+            (guild_id, keep_id, overflow),
         )
 
     def search_memories(
@@ -237,17 +239,24 @@ class MemoryStore:
         query: str,
         *,
         user_id: int | None = None,
+        about_user_ids: Iterable[int] = (),
         limit: int = 6,
     ) -> list[MemoryRecord]:
-        """Retrieve the most relevant memories using keyword overlap, importance, and recency."""
+        """Retrieve the most relevant memories using keyword overlap, importance, and recency.
+
+        Notes about a particular person are only returned when that person is the
+        one asking (``user_id``) or is listed in ``about_user_ids``.
+        """
+        people = {uid for uid in (user_id, *about_user_ids) if uid is not None}
+        person_filter = f"OR user_id IN ({','.join('?' for _ in people)})" if people else ""
         rows = self._conn.execute(
-            """
+            f"""
             SELECT * FROM memories
-            WHERE guild_id = ?
+            WHERE guild_id = ? AND (user_id IS NULL {person_filter})
             ORDER BY importance DESC, last_used_at DESC
             LIMIT 200
             """,
-            (guild_id,),
+            (guild_id, *people),
         ).fetchall()
         if not rows:
             return []
@@ -312,6 +321,13 @@ class MemoryStore:
                 (guild_id, limit),
             ).fetchall()
         return [self._row_to_memory(r) for r in rows]
+
+    def get_memory(self, guild_id: int, memory_id: int) -> MemoryRecord | None:
+        row = self._conn.execute(
+            "SELECT * FROM memories WHERE guild_id = ? AND id = ?",
+            (guild_id, memory_id),
+        ).fetchone()
+        return self._row_to_memory(row) if row is not None else None
 
     def delete_memory(self, guild_id: int, memory_id: int) -> bool:
         with self._conn:

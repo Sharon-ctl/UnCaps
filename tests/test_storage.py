@@ -82,3 +82,34 @@ def test_memory_store_delete_and_evolving_stats() -> None:
         assert store.get_channel_mode(555) == "off"
     finally:
         store.close()
+
+
+def test_saving_into_a_full_store_keeps_the_new_memory() -> None:
+    store = MemoryStore(":memory:", max_memories_per_guild=2)
+    try:
+        store.add_memory(1, "first important note", importance=5)
+        store.add_memory(1, "second important note", importance=5)
+        for importance, content in ((3, "newer ordinary note"), (4, "newer useful note")):
+            rec = store.add_memory(1, content, importance=importance)
+            assert rec is not None and rec.content == content
+        contents = {m.content for m in store.list_memories(1)}
+        assert len(contents) == 2 and "newer useful note" in contents
+    finally:
+        store.close()
+
+
+def test_memory_store_rejects_passwords_and_codes() -> None:
+    store = MemoryStore(":memory:")
+    try:
+        for text in (
+            "my wifi password is hunter2",
+            "the OTP is 482913",
+            "upi pin 4821",
+            "my pin: 9090",
+            "netflix passcode 1234",
+        ):
+            assert store.add_memory(1, text) is None, text
+        for text in ("my pin code is 691331", "please pin that message", "spin is fun"):
+            assert store.add_memory(1, text) is not None, text
+    finally:
+        store.close()

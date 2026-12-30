@@ -209,3 +209,16 @@ def test_decide_engagement_mode_on_and_other_bot_commands() -> None:
         session=None,
     )
     assert d_mention_other.should_respond is False
+
+
+def test_ai_only_counts_when_the_bot_is_addressed() -> None:
+    names = ("uncaps", "ai")
+    for text in (
+        "AI is taking all the jobs",
+        "AI art is cool",
+        "ai tools keep getting better",
+        "AI will replace us",
+    ):
+        assert not contains_trigger_name(text, names), text
+    for text in ("ai, what's up", "ai?", "ai can you help me", "ok ai explain this", "thoughts, ai?"):
+        assert contains_trigger_name(text, names), text

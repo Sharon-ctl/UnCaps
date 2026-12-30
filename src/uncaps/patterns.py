@@ -19,7 +19,9 @@ _STOPWORDS = frozenset(
     }
 )
 
-_TOKEN_RE = re.compile(r"[a-zA-Z0-9_]{3,}")
+# \w alone splits Indic words at their vowel signs, so take those script blocks whole
+# (Devanagari through Sinhala, including Malayalam, minus the danda punctuation).
+_TOKEN_RE = re.compile(r"[\w\u0900-\u0963\u0966-\u0DFF\u200c\u200d]{3,}")
 
 _JOKE_RE = re.compile(
     r"(\b(joke|pun|roast|meme|funny|kidding|jk|j/k|sarcasm|sarcastic|bruh|cap|no cap|"
@@ -72,17 +74,21 @@ _PROFILE_RE = re.compile(
 )
 
 _AVATAR_RE = re.compile(
-    r"\b(avatar|pfp|profile\s+pic|profile\s+picture|icon|headshot|dp)\b",
+    r"\b(avatar|pfp|profile\s+pic|profile\s+picture|dp)\b",
     flags=re.IGNORECASE,
 )
 
+# Only an explicit request ("remember that ...", "don't forget my ...") counts. Everyday
+# phrases such as "i love" or "call me" are left for the model to judge.
 _REMEMBER_RE = re.compile(
-    r"\b(remember\s+that|remember\s+this|don't\s+forget|dont\s+forget|keep\s+in\s+mind|"
-    r"note\s+that|save\s+this|my\s+name\s+is|call\s+me|i\s+prefer|i\s+hate|i\s+love|"
-    r"my\s+favorite|my\s+favourite|i\s+am\s+a|i'm\s+a|im\s+a|my\s+birthday|i\s+work\s+as|"
-    r"we\s+always|inside\s+joke)\b",
+    r"(?:^|[.!?,;:]\s*)"
+    r"(?:(?:hey|hi|ok|okay|please|pls|plz|and|also|oh|btw|so|uncaps|ai)[\s,]+)*"
+    r"(?:(?:can|could|will|would)\s+(?:you|u)\s+)?(?:(?:please|pls|plz)\s+)?"
+    r"(?:remember|don['\u2019]?t\s+forget|keep\s+in\s+mind|make\s+a\s+note|note|save)"
+    r"(?:\s+(?:that|this|my|i|i['\u2019]?m|im)(?!\w)(?!\s+(?:time|one|day)\b)|\s*[:,])",
     flags=re.IGNORECASE,
 )
+_POLITE_REQUEST_RE = re.compile(r"\b(?:can|could|will|would)\s+(?:you|u)\b", flags=re.IGNORECASE)
 
 _RECALL_RE = re.compile(
     r"\b(remember|recall|what\s+did\s+i|do\s+you\s+know|what\s+do\s+you\s+remember|"
@@ -91,8 +97,13 @@ _RECALL_RE = re.compile(
 )
 
 _MEMORY_TAG_RE = re.compile(
-    r"\[\[\s*MEM\s+kind=([a-z_]+)\s+importance=([1-5])\s*:\s*([^\]]+?)\s*\]\]",
+    r"\[\[\s*MEM\s+kind=([a-z_]+)\s+importance=([1-5])\s*:\s*(.+?)\s*\]\](?!\])",
     flags=re.IGNORECASE,
+)
+# Whatever still looks like a tag after that is malformed or cut off, so hide it too.
+_BROKEN_TAG_RE = re.compile(
+    r"\[\[\s*MEM\b.*?(?:\]\](?!\])|$)|\[\[\s*(?:M|ME)?\s*\Z",
+    flags=re.IGNORECASE | re.MULTILINE,
 )
 
 _VALID_MEMORY_KINDS = frozenset(
@@ -102,6 +113,14 @@ _VALID_MEMORY_KINDS = frozenset(
 _SECRET_LIKE_RE = re.compile(
     r"(sk-[a-zA-Z0-9_-]{16,}|AIza[a-zA-Z0-9_-]{20,}|gsk_[a-zA-Z0-9_-]{16,}|"
     r"csk-[a-zA-Z0-9_-]{16,}|[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{20,})"
+)
+# Passwords and codes have no fixed shape, so go by what the text calls them.
+# A bare "pin code" is left alone: in India it means a postal code.
+_CREDENTIAL_RE = re.compile(
+    r"\b(?:pass\s?(?:word|wd|code|phrase)|pwd|otp|one[-\s]time\s+(?:code|password)|cvv|cvc|"
+    r"(?:atm|upi|card|sim|debit|credit)\s*pin|api[\s_-]?key|secret[\s_-]?key|access[\s_-]?token|"
+    r"(?:seed|recovery|backup)\s+(?:phrase|codes?))\b|\bpin\s*(?:is\b|[:=])",
+    flags=re.IGNORECASE,
 )
 
 _TONE_GUIDANCE: dict[str, str] = {
@@ -176,7 +195,10 @@ def analyze_message(prompt: str, *, has_user_mentions: bool = False) -> MessageA
     asks_user = asks_avatar or bool(_PROFILE_RE.search(text)) or (
         has_user_mentions and bool(re.search(r"\b(who|what|when|show|rate|roast|tell|about)\b", text, re.I))
     )
-    asks_remember = bool(_REMEMBER_RE.search(text))
+    # "remember my old nickname?" is asking for a memory, not asking to save one.
+    asks_remember = bool(_REMEMBER_RE.search(text)) and (
+        not text.endswith("?") or bool(_POLITE_REQUEST_RE.search(text))
+    )
     asks_memory = bool(_RECALL_RE.search(text))
 
     if is_serious:
@@ -216,7 +238,7 @@ def analyze_message(prompt: str, *, has_user_mentions: bool = False) -> MessageA
 
 def looks_sensitive(text: str) -> bool:
     """Return True if text looks like an API key, token, or password snippet."""
-    return bool(_SECRET_LIKE_RE.search(text))
+    return bool(_SECRET_LIKE_RE.search(text) or _CREDENTIAL_RE.search(text))
 
 
 def extract_memory_tags(text: str) -> tuple[str, list[tuple[str, str, int]]]:
@@ -235,7 +257,6 @@ def extract_memory_tags(text: str) -> tuple[str, list[tuple[str, str, int]]]:
             memories.append((kind, content, importance))
         return ""
 
-    cleaned = _MEMORY_TAG_RE.sub(_collect, text)
-    # Remove any stray half-formed tags at end of output cleanly.
+    cleaned = _BROKEN_TAG_RE.sub("", _MEMORY_TAG_RE.sub(_collect, text))
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return cleaned, memories

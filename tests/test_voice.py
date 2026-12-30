@@ -170,3 +170,33 @@ def test_voice_session_manager_multi_speaker_wake_and_followup() -> None:
     # After 31s of silence, user 10 must wake again.
     clock.advance(31.0)
     assert mgr.should_handle_transcript(999, 10, "random background talk") == (False, "")
+
+
+def test_voice_commands_must_be_aimed_at_the_bot() -> None:
+    for text in (
+        "should i quit call of duty?",
+        "how do i join the call on zoom?",
+        "did he leave the call?",
+        "we should leave the call early tomorrow",
+        "join call of duty with me",
+        "hop in the car and drive",
+        "can you join us for dinner?",
+    ):
+        assert detect_voice_intent(text) is None, text
+    for text in (
+        "join vc",
+        "uncaps join my vc pls",
+        "hey, can you join the voice channel?",
+        "come join us in vc",
+        "join my vc and say hi",
+    ):
+        assert detect_voice_intent(text) == "join", text
+    for text in ("leave vc", "pls leave the call now", "uncaps disconnect from voice"):
+        assert detect_voice_intent(text) == "leave", text
+
+
+def test_wake_words_ignore_ordinary_speech() -> None:
+    wakes = ("hey uncaps", "uncaps ai", "uncaps", "ai")
+    for text in ("turn on caps lock", "AI is taking all the jobs", "can you uncap the bottle"):
+        assert match_and_strip_wake_word(text, wakes)[0] is False, text
+    assert match_and_strip_wake_word("on caps what time is it", wakes) == (True, "what time is it")
